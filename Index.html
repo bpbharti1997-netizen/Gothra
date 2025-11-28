@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JSON to Nimaniya Patrak Converter</title>
+    
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background-color: #f4f4f4;
+        }
+        h2 { color: #333; border-bottom: 2px solid #007bff; padding-bottom: 5px; }
+        .controls {
+            margin-bottom: 20px;
+            padding: 15px;
+            border: 1px solid #ccc;
+            background-color: #e9ecef;
+            border-radius: 8px;
+        }
+        .controls button {
+            padding: 10px 15px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-right: 10px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        .controls button:hover {
+            background-color: #0056b3;
+        }
+        .controls textarea {
+            width: 100%;
+            height: 120px;
+            margin-top: 10px;
+            margin-bottom: 10px;
+            padding: 10px;
+            border: 2px solid #ced4da;
+            box-sizing: border-box;
+            border-radius: 5px;
+            resize: vertical;
+            font-family: monospace;
+            white-space: pre;
+            overflow-x: scroll;
+        }
+        /* --- Table Styles (Nimaniya Patrak Format) --- */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background-color: white;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            font-size: 12px;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #000;
+            padding: 5px;
+            text-align: left;
+            vertical-align: top;
+            white-space: pre-wrap; /* Allows text to wrap but respects \n for line breaks */
+        }
+        th {
+            background-color: #d9e1f2;
+            color: #000;
+            font-weight: bold;
+            text-align: center;
+        }
+        .main-header th { font-size: 13px; }
+        .sub-header th { font-size: 11px; font-weight: normal; }
+        .center-text { text-align: center; }
+        .name-cell { font-weight: bold; text-align: left; }
+        .empty-cell { background-color: #fff; color: #777; }
+        
+        .alert {
+            padding: 15px;
+            background-color: #ffffcc;
+            border: 1px solid #ffeb3b;
+            color: #333;
+            border-radius: 5px;
+            margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+
+    <h2>📊 JSON से निमानिया पत्रक कनवर्टर टूल</h2>
+    <p>JSON फॉर्मेट सही होने पर यह टूल आपके डेटा को सीधे फॉर्मेट में दिखाएगा, भले ही उसमें वर्तनी की त्रुटियां (Typo) हों।</p>
+    
+    <div class="controls">
+        ### 📥 JSON डेटा इनपुट
+        <p style="font-weight: bold;">1. अपना डेटा नीचे दिए गए JSON फॉर्मेट में पेस्ट करें:</p>
+        <textarea id="json-input" placeholder="यहां अपना JSON डेटा पेस्ट करें..."></textarea>
+
+        <button onclick="processData()">✨ डेटा लोड करें और फॉर्मेट में दिखाएं</button>
+        <button id="export-btn" onclick="exportTableToExcel('patrak_data')" disabled>⬇️ Excel में डाउनलोड करें</button>
+        <div id="status-message" class="alert" style="display:none; margin-top: 10px;"></div>
+    </div>
+    
+    <div id="table-container">
+        </div>
+
+    <div style="margin-top: 30px; padding: 15px; border: 1px dashed #007bff; background-color: #f0f8ff; border-radius: 5px;">
+        <p style="font-weight: bold;">💡 आवश्यक JSON फॉर्मेट (कुंजी/Key नाम यही होने चाहिए):</p>
+        <pre style="white-space: pre-wrap; word-wrap: break-word; font-size: 12px;">[
+  {
+    "KhatedarkaNaam": ["नाम 1", "नाम 2"],
+    "KulRakba": 1.5000,
+    "KhasraDetails": [
+      { "Khasra": "123", "Rakba": "1.0000" },
+      { "Khasra": "456/1", "Rakba": "0.5000" }
+    ]
+  }
+]</pre>
+    </div>
+
+    <script>
+        let currentKhatoniData = [];
+        let serialCounter = 1;
+
+        // **********************************************
+        // 1. CORE TABLE GENERATION LOGIC
+        // **********************************************
+        function createTableFromJSON(data) {
+            const tableContainer = document.getElementById('table-container');
+            if (data.length === 0) {
+                tableContainer.innerHTML = '<p class="alert">टेबल दिखाने के लिए कोई डेटा नहीं है। कृपया ऊपर JSON डेटा पेस्ट करें।</p>';
+                document.getElementById('export-btn').disabled = true;
+                return;
+            }
+
+            let tableHTML = '<table>';
+            
+            // --- Nimaniya Patrak Header Rows ---
+            tableHTML += `
+                <thead>
+                    <tr class="main-header">
+                        <th rowspan="2" class="center-text">क्र. सं.</th>
+                        <th rowspan="2">खातेदार का नाम / पिता / पति का नाम</th>
+                        <th rowspan="2">पीड़ित व्यक्ति का नाम</th>
+                        <th rowspan="2">खाते में धारित कुल रकबा है</th>
+                        <th colspan="2" class="center-text">क्षतिग्रस्त फसल का विवरण</th>
+                        <th colspan="6" class="center-text">प्रभावित रकबे में क्षति का प्रतिशत</th>
+                        <th rowspan="2">कुल अनुमानित क्षति रूपये में</th>
+                        <th rowspan="2">वास्तविक राशि</th>
+                        <th rowspan="2">कुल स्वीकृत राशि</th>
+                        <th rowspan="2">IFSC CODE</th>
+                        <th rowspan="2">ACCOUNT NUMBER</th>
+                        <th rowspan="2">अन्य विवरण</th>
+                    </tr>
+                    <tr class="sub-header">
+                        <th>खसरा नं.</th>
+                        <th>रकबा</th>
+                        <th>फसल का नाम</th>
+                        <th>फसल का (बोया गया) रकबा</th>
+                        <th>प्रभावित रकबा</th>
+                        <th>25 से 33 प्रतिशत क्षति</th>
+                        <th>33 से 50 प्रतिशत क्षति</th>
+                        <th>50 प्रतिशत से अधिक क्षति</th>
+                    </tr>
+                    <tr class="sub-header" id="patrak_header">
+                        <th>1</th> <th>2</th> <th>3</th> <th>4</th> <th>5</th> <th>6</th> <th>7</th> <th>8</th> <th>9</th> <th>10</th> <th>11</th> <th>12</th> <th>13</th> <th>14</th> <th>15</th> <th>16</th> <th>17</th> <th>18</th>
+                    </tr>
+                </thead>
+                <tbody>
+            `;
+            
+            data.forEach(item => {
+                // Ensure KhasraDetails is an array, default to empty array if missing
+                const khasraDetails = Array.isArray(item.KhasraDetails) ? item.KhasraDetails : [];
+                const numKhasras = khasraDetails.length > 0 ? khasraDetails.length : 1; 
+
+                // Safely handle KhatedarkaNaam. Join elements as they are, including typos.
+                const allNames = Array.isArray(item.KhatedarkaNaam) ? item.KhatedarkaNaam.join('\n') : String(item.KhatedarkaNaam || '');
+                const htmlNames = allNames.replace(/\n/g, '<br>'); // Use <br> for HTML rendering
+
+                // Start of the first row for this Serial number
+                tableHTML += '<tr class="data-row">';
+                
+                // --- Columns with rowspan (1 to 4) ---
+                tableHTML += `<td class="center-text" rowspan="${numKhasras}">${item.Serial || serialCounter}</td>`; // 1. क्र. सं. (If serial is provided, use it, otherwise use counter)
+                tableHTML += `<td class="name-cell" rowspan="${numKhasras}">${htmlNames}</td>`; // 2. खातेदार का नाम
+                tableHTML += `<td class="empty-cell" rowspan="${numKhasras}"></td>`; // 3. पीड़ित व्यक्ति (Empty)
+                // Use optional chaining and default to 4 decimal places for KulRakba
+                tableHTML += `<td class="center-text" rowspan="${numKhasras}">${parseFloat(item.KulRakba || 0).toFixed(4)}</td>`; // 4. कुल रकबा
+
+                // --- First Khasra Row (Columns 5 to 18) ---
+                if (khasraDetails.length > 0) {
+                    tableHTML += `<td class="center-text">${khasraDetails[0].Khasra || ''}</td>`; // 5. खसरा नं.
+                    tableHTML += `<td class="center-text">${khasraDetails[0].Rakba || ''}</td>`; // 6. रकबा
+                } else {
+                    tableHTML += `<td class="empty-cell"></td>`; // 5. खसरा नं.
+                    tableHTML += `<td class="empty-cell"></td>`; // 6. रकबा
+                }
+
+                // 7 to 18 (12 empty cells in the correct order)
+                for (let j = 0; j < 12; j++) { 
+                    tableHTML += `<td class="empty-cell"></td>`;
+                }
+                
+                tableHTML += '</tr>';
+
+                // --- Add remaining Khasra details (if any) ---
+                for (let i = 1; i < khasraDetails.length; i++) {
+                    tableHTML += `<tr class="data-row">`;
+                    
+                    // --- Columns 5 & 6 (Khasra and Rakba) ---
+                    tableHTML += `<td class="center-text">${khasraDetails[i].Khasra || ''}</td>`; // 5. खसरा नं.
+                    tableHTML += `<td class="center-text">${khasraDetails[i].Rakba || ''}</td>`; // 6. रकबा
+
+                    // --- Empty Columns (7 to 18) - 12 empty cells needed ---
+                    for (let j = 0; j < 12; j++) { 
+                        tableHTML += `<td class="empty-cell"></td>`;
+                    }
+                    
+                    tableHTML += '</tr>';
+                }
+            });
+
+            tableHTML += '</tbody></table>';
+            
+            tableContainer.innerHTML = tableHTML;
+            document.getElementById('export-btn').disabled = false;
+        }
+
+        // **********************************************
+        // 2. NEW FUNCTION: PROCESS JSON DATA
+        // **********************************************
+        function processData() {
+            const inputElement = document.getElementById('json-input');
+            const statusMessage = document.getElementById('status-message');
+            const jsonText = inputElement.value.trim();
+            statusMessage.style.display = 'none';
+            statusMessage.className = 'alert';
+
+            if (!jsonText) {
+                statusMessage.innerHTML = "❌ कृपया JSON डेटा पेस्ट करें।";
+                statusMessage.style.display = 'block';
+                statusMessage.style.backgroundColor = '#f8d7da'; 
+                statusMessage.style.borderColor = '#f5c6cb';
+                createTableFromJSON([]); // Clear table
+                return;
+            }
+
+            try {
+                const newData = JSON.parse(jsonText);
+                
+                if (!Array.isArray(newData)) {
+                    throw new Error("डेटा array ([...]) फॉर्मेट में नहीं है।");
+                }
+                
+                if (newData.length === 0) {
+                    throw new Error("डेटा array खाली है।");
+                }
+                
+                // Assign correct serial numbers (if not already present or for consistency)
+                serialCounter = 1;
+                const processedData = newData.map(item => {
+                    // Force re-assignment of Serial number for consistency when loading new data
+                    item.Serial = serialCounter++; 
+                    return item;
+                });
+
+                currentKhatoniData = processedData;
+
+                // Re-render the table with the new data
+                createTableFromJSON(currentKhatoniData);
+                
+                statusMessage.innerHTML = `✅ सफलता! ${currentKhatoniData.length} रिकॉर्ड लोड किए गए और फॉर्मेट में दिखाए गए।`;
+                statusMessage.style.display = 'block';
+                statusMessage.style.backgroundColor = '#d4edda'; // Green for success
+                statusMessage.style.borderColor = '#c3e6cb';
+                
+            } catch (e) {
+                statusMessage.innerHTML = "❌ JSON फॉर्मेट में त्रुटि। कृपया जाँच करें कि JSON सही से बंद है ([]) और सभी कुंजियाँ (keys) 'डबल कोट्स' में हैं। त्रुटि: " + e.message;
+                statusMessage.style.display = 'block';
+                statusMessage.style.backgroundColor = '#f8d7da'; // Red for error
+                statusMessage.style.borderColor = '#f5c6cb';
+                createTableFromJSON([]);
+            }
+        }
+        
+        // **********************************************
+        // 3. EXPORT TO EXCEL FUNCTION
+        // **********************************************
+        function exportTableToExcel(sheetName) {
+            const table = document.getElementById('table-container').querySelector('table');
+            if (!table) {
+                alert("निर्यात करने के लिए कोई टेबल नहीं मिली। पहले डेटा लोड करें।");
+                return;
+            }
+            
+            // Temporarily clone the table and replace <br> with newline for Excel cell content
+            const tempTable = table.cloneNode(true);
+            tempTable.querySelectorAll('.name-cell').forEach(cell => {
+                // This ensures the Excel file gets the names with proper line breaks
+                cell.textContent = cell.innerHTML.replace(/<br>/g, '\n'); 
+            });
+
+            // Create a temporary worksheet with the table data
+            const ws = XLSX.utils.table_to_sheet(tempTable, { raw: true });
+
+            // Apply Header Merging for the complex two-row structure
+            
+            // 1. Column 1-4 (rowspan 2) merge:
+            for(let c = 0; c < 4; ++c) {
+                ws[`!merges`] = ws[`!merges`] || [];
+                ws[`!merges`].push({s: {r: 0, c: c}, e: {r: 1, c: c}}); 
+            }
+
+            // 2. Column 5-6 (colspan 2) merge:
+            ws[`!merges`] = ws[`!merges`] || [];
+            ws[`!merges`].push({s: {r: 0, c: 4}, e: {r: 0, c: 5}}); 
+            
+            // 3. Column 7-12 (colspan 6) merge:
+            ws[`!merges`] = ws[`!merges`] || [];
+            ws[`!merges`].push({s: {r: 0, c: 6}, e: {r: 0, c: 11}}); 
+
+            // 4. Column 13-18 (rowspan 2) merge:
+            for(let c = 12; c < 18; ++c) {
+                ws[`!merges`] = ws[`!merges`] || [];
+                ws[`!merges`].push({s: {r: 0, c: c}, e: {r: 1, c: c}});
+            }
+            
+            // Set up the workbook and download the file
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, sheetName);
+            
+            // Generate file name with current date
+            const date = new Date().toISOString().slice(0, 10); 
+            XLSX.writeFile(wb, `Nimaniya_Patrak_${date}.xlsx`);
+        }
+
+        // Initialize with an empty table view
+        document.addEventListener('DOMContentLoaded', () => {
+            createTableFromJSON([]);
+        });
+    </script>
+
+</body>
+</html>
